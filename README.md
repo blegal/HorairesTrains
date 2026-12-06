@@ -27,7 +27,7 @@ Retour (Plouaret-Trégor → Guingamp → Laval) :
 - **Choisir les trains à la souris** : en mode « Tous les trains », tous les trains restent affichés et ceux du filtre
   portent une icône jaune ; un clic droit sur un train l'ajoute au filtre, un second l'en retire.
 - **Sons pour les trains du filtre** (menu Présentation, activés par défaut) :
-  - *retard* (trois notes montantes) : un train du filtre prend du retard, son retard augmente, ou il est supprimé.
+  - *retard* (alerte : trois paires de bips aigu-grave) : un train du filtre prend du retard, son retard augmente, ou il est supprimé.
     Le premier relevé sert de référence : pas de son au lancement pour un retard déjà connu ;
   - *arrivée* (deux notes descendantes) : un train du filtre arrive à une gare de descente (gare d'un panneau
     « Arrivées » : Rennes et Plouaret-Trégor à l'aller, Guingamp et Laval au retour), à l'heure temps réel estimée.

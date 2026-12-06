@@ -143,19 +143,39 @@ enum Chime {
         sound.play()
     }
 
-    /// Retard : trois notes montantes, vives (mi, sol, do). Arrivée : deux notes descendantes, douces (sol, do).
+    /// Retard : alerte, trois paires de bips aigu-grave. Arrivée : deux notes de cloche descendantes, douces (sol, do).
     static func wav(_ kind: Kind) -> Data {
         switch kind {
         case .delay:
-            return synth([(659.25, 0.0), (783.99, 0.22), (1046.5, 0.44)], length: 1.6, decay: 4.5, gain: 0.32)
+            let pairs = (0..<3).flatMap { i -> [(freq: Double, start: Double, length: Double)] in
+                let t = Double(i) * 0.42
+                return [(988, t, 0.16), (740, t + 0.18, 0.16)]
+            }
+            return encode(beeps(pairs, length: 1.35, gain: 0.5))
         case .arrival:
             return synth([(783.99, 0.0), (523.25, 0.45)], length: 2.0, decay: 2.6, gain: 0.30)
         }
     }
 
+    private static let rate = 44_100.0
+
+    /// Bips d'alarme : son riche en harmoniques impaires (proche d'un carré adouci), attaque et relâche courtes.
+    private static func beeps(_ tones: [(freq: Double, start: Double, length: Double)], length: Double, gain: Double) -> [Float] {
+        var samples = [Float](repeating: 0, count: Int(length * rate))
+        for (f, start, dur) in tones {
+            let s0 = Int(start * rate), n = Int(dur * rate)
+            for k in 0..<n where s0 + k < samples.count {
+                let t = Double(k) / rate
+                let env = min(1, t / 0.005) * min(1, (dur - t) / 0.02)
+                let v = sin(2 * .pi * f * t) + 0.33 * sin(2 * .pi * 3 * f * t) + 0.2 * sin(2 * .pi * 5 * f * t)
+                samples[s0 + k] += Float(env * v * gain)
+            }
+        }
+        return samples
+    }
+
     /// Notes de cloche (fondamentale et deux partiels qui s'éteignent plus vite), en WAV 16 bits mono.
     private static func synth(_ notes: [(freq: Double, start: Double)], length: Double, decay: Double, gain: Double) -> Data {
-        let rate = 44_100.0
         let n = Int(length * rate)
         var samples = [Float](repeating: 0, count: n)
         for (f, start) in notes {
@@ -169,6 +189,12 @@ enum Chime {
                 samples[i] += Float(v * gain)
             }
         }
+        return encode(samples)
+    }
+
+    /// WAV 16 bits mono.
+    private static func encode(_ samples: [Float]) -> Data {
+        let n = samples.count
         var data = Data()
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
         data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + n * 2))

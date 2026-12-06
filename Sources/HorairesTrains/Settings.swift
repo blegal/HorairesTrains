@@ -41,7 +41,7 @@ enum APIKeyStore {
 /// Accès à l'API SNCF (Navitia) : authentification HTTP Basic, la clé servant de nom d'utilisateur.
 enum SNCFAPI {
     static let base = URL(string: "https://api.sncf.com/v1/coverage/sncf/")!
-    /// Page de demande d'une clé (gratuite, envoyée par courriel).
+    /// Page de demande d'une clé (gratuite).
     static let signupURL = URL(string: "https://numerique.sncf.com/startup/api/token-developpeur/")!
 
     static func request(_ path: String, key: String) -> URLRequest {
@@ -90,6 +90,10 @@ struct SettingsView: View {
                         key = ""; saved = ""; status = nil
                     }
                     .disabled(saved.isEmpty)
+                    Button { NSWorkspace.shared.open(SNCFAPI.signupURL) } label: {
+                        Label("Obtenir une clé", systemImage: "arrow.up.right.square")
+                    }
+                    .help("Ouvre la page de demande de clé sur le site de la SNCF")
                     Spacer()
                     if testing { ProgressView().controlSize(.small) }
                     if let status {
@@ -104,8 +108,8 @@ struct SettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Facultative : les horaires et le temps réel viennent des données ouvertes, sans clé. "
-                         + "La clé, gratuite, ouvre l'API SNCF (api.sncf.com). Elle est rangée dans le trousseau macOS.")
-                    Link("Demander une clé sur le site de la SNCF", destination: SNCFAPI.signupURL)
+                         + "La clé, gratuite, ouvre l'API SNCF (api.sncf.com). Elle est rangée dans le trousseau macOS. "
+                         + "« Obtenir une clé » ouvre la page de demande sur le site de la SNCF.")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
