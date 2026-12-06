@@ -1,0 +1,181 @@
+import Foundation
+import AppKit
+
+/// Surveillance des trains du filtre : retard qui apparaît ou augmente, train supprimé,
+/// arrivée à une gare de descente (gare d'un panneau « Arrivées », aller ou retour).
+struct AlertWatcher {
+    enum Event {
+        case delay(String)
+        case arrival(String)
+    }
+
+    /// « trajet|jour » → dernier retard connu en minutes (Int.max : supprimé).
+    private var delays: [String: Int] = [:]
+    /// « trajet|jour|gare » des arrivées déjà annoncées.
+    private var announced: Set<String> = []
+    /// Reste-t-il aujourd'hui un arrêt à venir dans nos gares pour un train du filtre ?
+    private(set) var pending = false
+
+    /// Gares de descente et gare précédente du trajet, dans les deux sens.
+    static let alighting: [(station: Int32, from: Int32)] = Direction.allCases.flatMap { d in
+        Panel.panels(d).filter { $0.kind == .arrivals }.map { ($0.station.uic, $0.other.uic) }
+    }
+
+    /// Arrivée annoncée si son heure (temps réel si connu) est passée depuis moins de 5 minutes.
+    static let arrivalWindow: TimeInterval = 5 * 60
+
+    mutating func update(filter: Set<String>, table: Timetable, rt: Realtime, now: Date) -> [Event] {
+        pending = false
+        guard !filter.isEmpty else { delays = [:]; announced = []; return [] }
+        let today = Paris.dayNumber(now)
+        var events: [Event] = []
+        var seen = Set<String>()
+
+        for number in filter.sorted() {
+            for t in table.byNumber[number] ?? [] where table.tt.runs(Int(t), day: today) {
+                guard let d = Board.detail(.scheduled(trip: t, day: today), table: table, rt: rt) else { continue }
+                let key = "\(table.tt.tripIDs[Int(t)])|\(today)"
+
+                // Arrivées aux gares de descente.
+                for (station, from) in Self.alighting {
+                    guard let k = d.stops.firstIndex(where: { $0.uic == station }),
+                          d.stops[..<k].contains(where: { $0.uic == from }),
+                          let arr = d.stops[k].arr, !d.stops[k].skipped, !d.cancelled else { continue }
+                    let akey = "\(key)|\(station)"
+                    if arr.shown > now {
+                        pending = true
+                    } else if !announced.contains(akey) {
+                        announced.insert(akey)
+                        if now.timeIntervalSince(arr.shown) < Self.arrivalWindow {
+                            events.append(.arrival("\(d.train) arrive à \(d.stops[k].name)"))
+                        }
+                    }
+                }
+
+                // Retard sur les arrêts encore à venir dans nos gares.
+                let upcoming = d.stops.filter {
+                    Station.uics.contains($0.uic) && (($0.dep ?? $0.arr)?.shown ?? .distantPast) > now
+                }
+                guard !upcoming.isEmpty else { continue }
+                pending = true
+                seen.insert(key)
+                // Sans temps réel pour ce train, on garde le dernier état connu (le flux en perd parfois un).
+                let live = d.cancelled || upcoming.contains { $0.arr?.real != nil || $0.dep?.real != nil }
+                guard live else { continue }
+                let delay = d.cancelled || upcoming.allSatisfy(\.skipped) ? Int.max
+                    : upcoming.map { max($0.arr?.delayMinutes ?? 0, $0.dep?.delayMinutes ?? 0) }.max() ?? 0
+                if let old = delays[key], delay > old {
+                    let text = delay == Int.max ? "\(d.train) supprimé"
+                        : old == 0 ? "\(d.train) en retard de \(delay) min"
+                        : "\(d.train) : retard porté à \(delay) min (\(old) min avant)"
+                    events.append(.delay(text))
+                }
+                // Premier relevé : état de référence, sans alerte (pas de son à chaque lancement).
+                delays[key] = delay
+            }
+        }
+        delays = delays.filter { seen.contains($0.key) }
+        announced = announced.filter { $0.contains("|\(today)|") }
+        return events
+    }
+}
+
+/// Sons d'alerte, synthétisés (aucun fichier dans l'app). Un fichier déposé par l'utilisateur dans
+/// ~/Library/Application Support/HorairesTrains/ les remplace : retard.(aiff|wav|mp3|m4a|caf), arrivee.(…).
+enum Chime {
+    enum Kind: String {
+        case delay = "retard"
+        case arrival = "arrivee"
+    }
+
+    /// Gardé en vie pendant la lecture.
+    private static var playing: [NSSound] = []
+
+    static var customDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("HorairesTrains", isDirectory: true)
+    }
+
+    static let extensions = ["aiff", "aif", "wav", "mp3", "m4a", "caf"]
+
+    static func customFile(_ kind: Kind) -> URL? {
+        extensions
+            .map { customDir.appendingPathComponent("\(kind.rawValue).\($0)") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Nom du fichier choisi par l'utilisateur, nil pour le son intégré.
+    static func customName(_ kind: Kind) -> String? {
+        guard let f = customFile(kind) else { return nil }
+        return UserDefaults.standard.string(forKey: "soundName.\(kind.rawValue)") ?? f.lastPathComponent
+    }
+
+    /// Copie le fichier choisi dans le dossier de l'app (le son reste disponible si l'original est déplacé).
+    static func setCustom(_ kind: Kind, from source: URL) throws {
+        let ext = source.pathExtension.lowercased()
+        guard extensions.contains(ext), NSSound(contentsOf: source, byReference: true) != nil else {
+            throw NSError(domain: "HorairesTrains", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                "Format non reconnu : choisissez un fichier \(extensions.joined(separator: ", "))."])
+        }
+        try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+        let dest = customDir.appendingPathComponent("\(kind.rawValue).\(ext)")
+        let tmp = customDir.appendingPathComponent(".\(kind.rawValue)-\(UUID().uuidString).\(ext)")
+        try FileManager.default.copyItem(at: source, to: tmp)
+        resetCustom(kind)
+        try FileManager.default.moveItem(at: tmp, to: dest)
+        UserDefaults.standard.set(source.lastPathComponent, forKey: "soundName.\(kind.rawValue)")
+    }
+
+    /// Revient au son intégré.
+    static func resetCustom(_ kind: Kind) {
+        for ext in extensions {
+            try? FileManager.default.removeItem(at: customDir.appendingPathComponent("\(kind.rawValue).\(ext)"))
+        }
+        UserDefaults.standard.removeObject(forKey: "soundName.\(kind.rawValue)")
+    }
+
+    static func play(_ kind: Kind) {
+        let sound = customFile(kind).flatMap { NSSound(contentsOf: $0, byReference: true) }
+            ?? NSSound(data: wav(kind))
+        guard let sound else { return }
+        playing.removeAll { !$0.isPlaying }
+        playing.append(sound)
+        sound.play()
+    }
+
+    /// Retard : trois notes montantes, vives (mi, sol, do). Arrivée : deux notes descendantes, douces (sol, do).
+    static func wav(_ kind: Kind) -> Data {
+        switch kind {
+        case .delay:
+            return synth([(659.25, 0.0), (783.99, 0.22), (1046.5, 0.44)], length: 1.6, decay: 4.5, gain: 0.32)
+        case .arrival:
+            return synth([(783.99, 0.0), (523.25, 0.45)], length: 2.0, decay: 2.6, gain: 0.30)
+        }
+    }
+
+    /// Notes de cloche (fondamentale et deux partiels qui s'éteignent plus vite), en WAV 16 bits mono.
+    private static func synth(_ notes: [(freq: Double, start: Double)], length: Double, decay: Double, gain: Double) -> Data {
+        let rate = 44_100.0
+        let n = Int(length * rate)
+        var samples = [Float](repeating: 0, count: n)
+        for (f, start) in notes {
+            let s0 = Int(start * rate)
+            for i in s0..<n {
+                let t = Double(i - s0) / rate
+                let attack = min(1, t / 0.004)
+                let v = attack * (exp(-decay * t) * sin(2 * .pi * f * t)
+                                  + 0.35 * exp(-decay * 1.8 * t) * sin(2 * .pi * 2.0 * f * t)
+                                  + 0.12 * exp(-decay * 3.0 * t) * sin(2 * .pi * 3.01 * f * t))
+                samples[i] += Float(v * gain)
+            }
+        }
+        var data = Data()
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + n * 2))
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
+        put(UInt32(rate)); put(UInt32(rate) * 2); put(UInt16(2)); put(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); put(UInt32(n * 2))
+        for x in samples { put(Int16(max(-1, min(1, x)) * 32_000)) }
+        return data
+    }
+}

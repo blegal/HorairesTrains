@@ -26,6 +26,15 @@ Retour (Plouaret-Trégor → Guingamp → Laval) :
   tant qu'un filtre est actif ; la croix l'efface. Le filtre est mémorisé.
 - **Choisir les trains à la souris** : en mode « Tous les trains », tous les trains restent affichés et ceux du filtre
   portent une icône jaune ; un clic droit sur un train l'ajoute au filtre, un second l'en retire.
+- **Sons pour les trains du filtre** (menu Présentation, activés par défaut) :
+  - *retard* (trois notes montantes) : un train du filtre prend du retard, son retard augmente, ou il est supprimé.
+    Le premier relevé sert de référence : pas de son au lancement pour un retard déjà connu ;
+  - *arrivée* (deux notes descendantes) : un train du filtre arrive à une gare de descente (gare d'un panneau
+    « Arrivées » : Rennes et Plouaret-Trégor à l'aller, Guingamp et Laval au retour), à l'heure temps réel estimée.
+
+  L'alerte s'affiche aussi dans la barre d'état. Les sons intégrés sont synthétisés ; chacun peut être remplacé
+  par un fichier de votre choix dans les Réglages (voir plus bas). Tant qu'un train du filtre a encore un arrêt à venir dans la
+  journée, le temps réel reste relu chaque minute, même fenêtre cachée.
 - Retards en orange avec l'heure réelle, trains supprimés barrés en rouge, messages de perturbation sous la destination.
 - ⌘R actualise ; ⇧⌘R retélécharge l'horaire théorique.
 
@@ -41,7 +50,21 @@ Open data SNCF publié sur transport.data.gouv.fr :
   L'analyse est sautée si l'horodatage du flux n'a pas changé.
 
 Quand la fenêtre n'est pas visible (masquée, réduite, autre bureau), l'application ne fait plus rien : ni réseau,
-ni calcul, ni horloge. Elle se remet à jour dès qu'elle réapparaît.
+ni calcul, ni horloge, sauf si les sons sont activés et qu'un train du filtre circule encore dans la journée : le
+temps réel est alors relu chaque minute pour les alertes. Elle se remet à jour dès qu'elle réapparaît.
+
+Les numéros de voie ne sont pas publiés dans ces données ouvertes (ni dans le GTFS, ni dans le GTFS-RT).
+
+## Réglages (⌘,)
+
+- **Clé de l'API SNCF** (facultative, gratuite : https://numerique.sncf.com/startup/api/token-developpeur/).
+  Saisie dans un champ masqué, rangée dans le trousseau macOS (service `local.HorairesTrains`), jamais dans les
+  préférences ni dans le dépôt. « Enregistrer et tester » la vérifie sur une requête légère à api.sncf.com.
+  Elle n'est pas encore utilisée pour l'affichage : elle servira aux informations absentes des données ouvertes
+  (voies), si l'API les fournit.
+- **Sons** : activation des alertes et, pour chacun des deux sons (retard, arrivée), « Écouter », « Changer… »
+  (choix d'un fichier mp3, m4a, wav, aiff ou caf, copié dans `~/Library/Application Support/HorairesTrains/`
+  sous le nom `retard.*` ou `arrivee.*`) et « Son d'origine ».
 
 ## Construction et signature
 

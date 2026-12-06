@@ -8,10 +8,13 @@ final class Timetable {
     /// Préfixe d'alerte de chaque train (« OCESN8631F »).
     let alertKeys: [String]
     let alertKeySet: Set<String>
+    /// Numéro de train → trains de l'horaire (un même numéro circule plusieurs jours, parfois sur plusieurs trajets).
+    let byNumber: [String: [Int32]]
 
     init(_ tt: StaticTimetable) {
         self.tt = tt
         byStation = tt.stationIndex()
+        byNumber = Dictionary(grouping: (0..<Int32(tt.tripCount)), by: { tt.numbers[Int($0)] })
         alertKeys = tt.tripIDs.map(RealtimeLoader.alertKey)
         alertKeySet = Set(alertKeys)
     }

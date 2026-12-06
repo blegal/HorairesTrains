@@ -18,6 +18,11 @@ final class AppModel: ObservableObject {
         }
     }
     private(set) var filterNumbers: Set<String> = []
+    /// Sons quand un train du filtre prend du retard ou arrive à une gare de descente. Mémorisé.
+    @Published var soundAlerts: Bool { didSet { UserDefaults.standard.set(soundAlerts, forKey: "soundAlerts") } }
+    /// Dernière alerte, affichée dans la barre d'état.
+    @Published private(set) var lastAlert: String?
+    private var watcher = AlertWatcher()
 
     @Published private(set) var rows: [String: [BoardRow]] = [:]
     @Published private(set) var loadingMessage: String?
@@ -44,6 +49,7 @@ final class AppModel: ObservableObject {
         let f = UserDefaults.standard.string(forKey: "trainFilter") ?? ""
         trainFilter = f
         filterNumbers = Self.parseNumbers(f)
+        soundAlerts = UserDefaults.standard.object(forKey: "soundAlerts") as? Bool ?? true
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.visibilityChanged() }
@@ -62,7 +68,8 @@ final class AppModel: ObservableObject {
         started = true
         if let cached = GTFSLoader.cached() { install(cached) }
         while !Task.isCancelled {
-            if visible { await refresh() }
+            // Fenêtre cachée : seul le temps réel des trains du filtre reste suivi, tant qu'il en reste à venir aujourd'hui.
+            if visible || (soundAlerts && watcher.pending) { await refresh() }
             await sleepUntilNextTick()
         }
     }
@@ -118,6 +125,7 @@ final class AppModel: ObservableObject {
             realtimeFetched = rt.fetched
             realtimeError = nil
             if changed { recompute() } else { recomputeIfMinuteChanged() }
+            checkAlerts()
         } catch {
             realtimeError = "Temps réel indisponible"
             recomputeIfMinuteChanged()
@@ -154,6 +162,29 @@ final class AppModel: ObservableObject {
         }
         // Ne publier que si le contenu change : SwiftUI ne redessine alors rien.
         if r != rows { rows = r }
+    }
+
+    // MARK: - Alertes
+
+    private func checkAlerts() {
+        guard let table else { return }
+        let now = Date()
+        let events = watcher.update(filter: filterNumbers, table: table, rt: realtime, now: now)
+        guard !events.isEmpty else { return }
+        var delays: [String] = [], arrivals: [String] = []
+        for e in events {
+            switch e {
+            case .delay(let t): delays.append(t)
+            case .arrival(let t): arrivals.append(t)
+            }
+        }
+        lastAlert = "\(Fmt.hour.string(from: now)) · " + (delays + arrivals).joined(separator: " · ")
+        guard soundAlerts else { return }
+        if !delays.isEmpty { Chime.play(.delay) }
+        if !arrivals.isEmpty {
+            if delays.isEmpty { Chime.play(.arrival) }
+            else { Task { try? await Task.sleep(for: .seconds(2)); Chime.play(.arrival) } }
+        }
     }
 
     /// « 8642, 855830 » → {"8642", "855830"} ; virgules, points-virgules et espaces acceptés.

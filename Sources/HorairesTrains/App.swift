@@ -23,7 +23,15 @@ struct HorairesTrainsApp: App {
                 Button("Actualiser") { Task { await model.refresh() } }.keyboardShortcut("r")
                 Button("Retélécharger les horaires théoriques") { Task { await model.refresh(forceStatic: true) } }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
+                Divider()
+                Toggle("Sons pour les trains filtrés (retard, arrivée)", isOn: $model.soundAlerts)
+                Button("Écouter le son de retard") { Chime.play(.delay) }
+                Button("Écouter le son d'arrivée") { Chime.play(.arrival) }
             }
+        }
+
+        Settings {
+            SettingsView().environmentObject(model)
         }
     }
 }
@@ -171,6 +179,10 @@ struct StatusBar: View {
                 Text(err).foregroundStyle(Theme.orange)
             } else if let t = model.realtimeFetched {
                 Text("· temps réel à \(Fmt.hourSec.string(from: t))")
+            }
+            if let a = model.lastAlert {
+                Text("·")
+                Label(a, systemImage: "bell.fill").foregroundStyle(Theme.orange).lineLimit(1)
             }
             Spacer()
             Text("Données : SNCF, open data (transport.data.gouv.fr)")
