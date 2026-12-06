@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Un panneau façon tableau de gare : départs (bleu) ou arrivées (vert) d'une gare.
 struct PanelView: View {
@@ -7,6 +8,11 @@ struct PanelView: View {
     @EnvironmentObject var model: AppModel
 
     private var kind: BoardKind { panel.kind }
+    /// Le filtre ne change la liste qu'en « Mon trajet » : en « Tous les trains », un clic droit ne fait pas remonter la liste.
+    private var listKey: String {
+        let filter = model.onlyRoute ? model.filterNumbers.sorted().joined(separator: ",") : ""
+        return "\(model.onlyRoute)|\(filter)|\(model.direction.rawValue)|\(model.day.timeIntervalSince1970)"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,7 +21,7 @@ struct PanelView: View {
             if rows.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "moon.zzz").font(.system(size: 26))
-                    Text(!model.filterNumbers.isEmpty ? "Aucun des trains filtrés"
+                    Text(model.onlyRoute && !model.filterNumbers.isEmpty ? "Aucun des trains filtrés"
                          : model.isToday ? "Plus de train aujourd'hui" : "Aucun train ce jour-là")
                         .font(.system(size: 14, weight: .medium))
                 }
@@ -30,6 +36,9 @@ struct PanelView: View {
                         }
                     }
                 }
+                // Nouvelle liste (mode, filtre, sens ou jour changés) : nouveau défilement, en haut.
+                // Sinon la position de l'ancienne liste, plus longue, est gardée et les lignes restent hors de vue.
+                .id(listKey)
             }
         }
         .background(Theme.background(kind))
@@ -95,6 +104,9 @@ struct PanelRow: View {
     @State private var hover = false
 
     private var past: Bool { row.time.shown < Date() }
+    /// Mode « Tous les trains » : le clic droit ajoute ou retire le train du filtre.
+    private var selecting: Bool { !model.onlyRoute }
+    private var inFilter: Bool { model.filterNumbers.contains(row.number) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -105,9 +117,17 @@ struct PanelRow: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
-                Text(row.number)
-                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.95))
+                HStack(spacing: 4) {
+                    Text(row.number)
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.95))
+                    if selecting && inFilter {
+                        Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.yellow)
+                            .help("Dans le filtre")
+                    }
+                }
             }
             .frame(width: 128, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -139,12 +159,38 @@ struct PanelRow: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { detail = model.detail(row) }
-        .help("Cliquer pour voir les arrêts du train")
+        .overlay { if selecting { RightClickCatcher { model.toggleFilter(row.number) } } }
+        .help(selecting ? (inFilter ? "Clic : arrêts du train · clic droit : retirer du filtre"
+                                    : "Clic : arrêts du train · clic droit : ajouter au filtre")
+                        : "Cliquer pour voir les arrêts du train")
         .popover(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } }),
                  arrowEdge: .trailing) {
             if let detail {
                 TrainDetailView(detail: detail, here: here, route: Set(model.direction.stations.map(\.uic)))
             }
         }
+    }
+}
+
+/// Capte le seul clic droit : les autres clics et le survol passent à travers vers la ligne.
+struct RightClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView(action: action) }
+    func updateNSView(_ v: CatcherView, context: Context) { v.action = action }
+
+    final class CatcherView: NSView {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            switch NSApp.currentEvent?.type {
+            case .rightMouseDown, .rightMouseUp: return super.hitTest(point)
+            default: return nil
+            }
+        }
+        override func rightMouseDown(with event: NSEvent) { action() }
+        override func menu(for event: NSEvent) -> NSMenu? { nil }
     }
 }

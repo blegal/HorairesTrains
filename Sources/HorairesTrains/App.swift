@@ -154,7 +154,7 @@ struct TrainFilterField: View {
         .padding(.vertical, 6)
         .background(active ? Theme.yellow : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
         .fixedSize()
-        .help("Numéros de train séparés par des virgules : seuls ces trains apparaissent")
+        .help("Numéros de train séparés par des virgules : en mode « Mon trajet », seuls ces trains apparaissent. En mode « Tous les trains », un clic droit sur un train l'ajoute ou le retire.")
     }
 }
 

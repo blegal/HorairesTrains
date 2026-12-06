@@ -22,8 +22,10 @@ Retour (Plouaret-Trégor → Guingamp → Laval) :
   (heures d'arrivée et de départ, retards temps réel, arrêts non desservis). La gare du panneau est en jaune,
   celles du trajet en gras.
 - **Filtre par numéro** : dans la case « N° de train », tapez un ou plusieurs numéros séparés par des virgules
-  (`8642, 855830`) : seuls ces trains restent dans les panneaux. La case passe en jaune tant qu'un filtre est actif ;
-  la croix l'efface. Le filtre est mémorisé.
+  (`8642, 855830`) : en mode « Mon trajet », seuls ces trains restent dans les panneaux. La case passe en jaune
+  tant qu'un filtre est actif ; la croix l'efface. Le filtre est mémorisé.
+- **Choisir les trains à la souris** : en mode « Tous les trains », tous les trains restent affichés et ceux du filtre
+  portent une icône jaune ; un clic droit sur un train l'ajoute au filtre, un second l'en retire.
 - Retards en orange avec l'heure réelle, trains supprimés barrés en rouge, messages de perturbation sous la destination.
 - ⌘R actualise ; ⇧⌘R retélécharge l'horaire théorique.
 

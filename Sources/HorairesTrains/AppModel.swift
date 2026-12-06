@@ -147,7 +147,8 @@ final class AppModel: ObservableObject {
         Perf.measure("4 panneaux") {
             for p in panels {
                 var list = Board.rows(p, day: day, from: from, onlyRoute: onlyRoute, table: table, rt: realtime)
-                if !filterNumbers.isEmpty { list.removeAll { !filterNumbers.contains($0.number) } }
+                // Le filtre s'applique à « Mon trajet » ; « Tous les trains » sert à choisir les trains à filtrer.
+                if onlyRoute && !filterNumbers.isEmpty { list.removeAll { !filterNumbers.contains($0.number) } }
                 r[p.id] = list
             }
         }
@@ -158,6 +159,14 @@ final class AppModel: ObservableObject {
     /// « 8642, 855830 » → {"8642", "855830"} ; virgules, points-virgules et espaces acceptés.
     static func parseNumbers(_ s: String) -> Set<String> {
         Set(s.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).map(String.init))
+    }
+
+    /// Ajoute le numéro au filtre, ou l'en retire s'il y est déjà (clic droit en mode « Tous les trains »).
+    func toggleFilter(_ number: String) {
+        guard !number.isEmpty else { return }
+        var list = trainFilter.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).map(String.init)
+        if let i = list.firstIndex(of: number) { list.remove(at: i) } else { list.append(number) }
+        trainFilter = list.joined(separator: ", ")
     }
 
     /// Fiche d'un train, à jour du dernier temps réel reçu.
