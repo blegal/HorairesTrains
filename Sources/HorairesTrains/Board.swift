@@ -3,20 +3,31 @@ import Foundation
 /// Horaire théorique prêt à l'emploi : tableaux compacts plus index calculés une fois au chargement.
 final class Timetable {
     let tt: StaticTimetable
-    /// UIC → (train, arrêt) des trains qui desservent la gare.
-    let byStation: [Int32: [(trip: Int32, stop: Int32)]]
+    /// UIC → (train, arrêt) des trains qui desservent la gare : nos gares d'emblée, les autres à la demande.
+    private var byStation: [Int32: [(trip: Int32, stop: Int32)]]
+    /// Gares desservies, par ordre alphabétique (choix de la gare de l'onglet Gare).
+    let stations: [(uic: Int32, name: String)]
     /// Préfixe d'alerte de chaque train (« OCESN8631F »).
-    let alertKeys: [String]
+    var alertKeys: [String] { tt.alertKeys }
     let alertKeySet: Set<String>
     /// Numéro de train → trains de l'horaire (un même numéro circule plusieurs jours, parfois sur plusieurs trajets).
     let byNumber: [String: [Int32]]
 
     init(_ tt: StaticTimetable) {
         self.tt = tt
-        byStation = tt.stationIndex()
+        byStation = tt.stationIndex(Station.uics)
+        stations = Set(tt.stopUIC).compactMap { u in tt.names[u].map { (u, $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         byNumber = Dictionary(grouping: (0..<Int32(tt.tripCount)), by: { tt.numbers[Int($0)] })
-        alertKeys = tt.tripIDs.map(RealtimeLoader.alertKey)
-        alertKeySet = Set(alertKeys)
+        alertKeySet = Set(tt.alertKeys)
+    }
+
+    /// Trains qui desservent la gare (index calculé au premier appel, ≈ 1 ms, puis gardé).
+    func entries(_ uic: Int32) -> [(trip: Int32, stop: Int32)] {
+        if let e = byStation[uic] { return e }
+        let e = tt.stationIndex([uic])[uic] ?? []
+        byStation[uic] = e
+        return e
     }
 }
 
@@ -28,9 +39,9 @@ enum Board {
         let cal = Paris.calendar
         let dayStart = cal.startOfDay(for: day)
         let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart)!
-        let me = panel.station.uic, other = panel.other.uic
+        let me = panel.uic, other = panel.other
         let dep = panel.kind == .departures
-        let entries = table.byStation[me] ?? []
+        let entries = table.entries(me)
         var out: [BoardRow] = []
 
         // Trains du jour et trains partis la veille qui passent après minuit.
@@ -47,10 +58,10 @@ enum Board {
                 let base = origin.addingTimeInterval(TimeInterval(dep ? tt.stopDep[k] : tt.stopArr[k]))
                 guard base >= dayStart, base < dayEnd else { continue }
 
-                let onRoute = dep ? tt.stopUIC[(k + 1)...last].contains(other) : tt.stopUIC[first..<k].contains(other)
+                let onRoute = other.map { o in dep ? tt.stopUIC[(k + 1)...last].contains(o) : tt.stopUIC[first..<k].contains(o) } ?? false
                 if onlyRoute && !onRoute { continue }
 
-                let id = tt.tripIDs[t]
+                let id = tt.tripHashes[t]
                 var cancelled = false
                 var real: Date?
                 if let live = rt.trips[id], live.day == dayNum {
@@ -96,8 +107,8 @@ enum Board {
             if dep ? k == trip.stops.count - 1 : k == 0 { continue }
             let s = trip.stops[k]
             guard let t = dep ? (s.dep ?? s.arr) : (s.arr ?? s.dep), t >= dayStart, t < dayEnd else { continue }
-            let onRoute = dep ? trip.stops[(k + 1)...].contains { $0.uic == other }
-                              : trip.stops[..<k].contains { $0.uic == other }
+            let onRoute = other.map { o in dep ? trip.stops[(k + 1)...].contains { $0.uic == o }
+                                               : trip.stops[..<k].contains { $0.uic == o } } ?? false
             if onlyRoute && !onRoute { continue }
             let endUIC = dep ? trip.stops.last!.uic : trip.stops.first!.uic
             let key = RealtimeLoader.alertKey(trip.tripID)
@@ -130,7 +141,7 @@ enum Board {
             let first = Int(tt.stopStart[t]), last = Int(tt.stopStart[t + 1]) - 1
             let serviceDay = Date(timeIntervalSince1970: TimeInterval(dayNum) * 86400 + 43200)
             let origin = Paris.serviceOrigin(serviceDay)
-            let live = rt.trips[tt.tripIDs[t]].flatMap { $0.day == dayNum ? $0 : nil }
+            let live = rt.trips[tt.tripHashes[t]].flatMap { $0.day == dayNum ? $0 : nil }
             var stops: [TrainDetail.Stop] = []
             var lastDelay: TimeInterval = 0
             var j = 0

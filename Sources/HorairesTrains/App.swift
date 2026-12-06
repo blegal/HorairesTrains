@@ -20,6 +20,10 @@ struct HorairesTrainsApp: App {
         .defaultSize(width: 1240, height: 820)
         .commands {
             CommandGroup(after: .toolbar) {
+                ForEach(Array(Tab.allCases.enumerated()), id: \.element) { i, t in
+                    Button(t.label) { model.tab = t }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+                Divider()
                 Button("Actualiser") { Task { await model.refresh() } }.keyboardShortcut("r")
                 Button("Retélécharger les horaires théoriques") { Task { await model.refresh(forceStatic: true) } }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -42,6 +46,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             TopBar()
+            TabStrip()
             if let msg = model.loadingMessage, model.timetableDate == nil {
                 centered(Image(systemName: "arrow.down.circle"), msg)
             } else if let err = model.error, model.timetableDate == nil {
@@ -49,13 +54,12 @@ struct ContentView: View {
             } else {
                 let p = model.panels
                 Grid(horizontalSpacing: 2, verticalSpacing: 2) {
-                    GridRow {
-                        PanelView(panel: p[0], rows: model.rows[p[0].id] ?? [])
-                        PanelView(panel: p[1], rows: model.rows[p[1].id] ?? [])
-                    }
-                    GridRow {
-                        PanelView(panel: p[2], rows: model.rows[p[2].id] ?? [])
-                        PanelView(panel: p[3], rows: model.rows[p[3].id] ?? [])
+                    // Onglet Gare : départs et arrivées côte à côte, sur toute la hauteur.
+                    ForEach(Array(stride(from: 0, to: p.count, by: 2)), id: \.self) { i in
+                        GridRow {
+                            PanelView(panel: p[i], rows: model.rows[p[i].id] ?? [])
+                            PanelView(panel: p[i + 1], rows: model.rows[p[i + 1].id] ?? [])
+                        }
                     }
                 }
                 .background(Color.black)
@@ -87,7 +91,7 @@ struct TopBar: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.direction.stations.map(\.name).joined(separator: " → "))
+                Text(model.stationTab ? model.stationName : model.direction.stations.map(\.name).joined(separator: " → "))
                     .font(.system(size: 22, weight: .heavy))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -99,14 +103,18 @@ struct TopBar: View {
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 4) {
-                ForEach(Direction.allCases) { d in
-                    Button(d == .aller ? "Aller" : "Retour") { model.direction = d }
-                        .buttonStyle(BoardButtonStyle(active: model.direction == d))
-                        .help(d.label)
+            if model.stationTab {
+                StationPicker()
+            } else {
+                HStack(spacing: 4) {
+                    ForEach(Direction.allCases) { d in
+                        Button(d == .aller ? "Aller" : "Retour") { model.direction = d }
+                            .buttonStyle(BoardButtonStyle(active: model.direction == d))
+                            .help(d.label)
+                    }
                 }
+                .fixedSize()
             }
-            .fixedSize()
 
             HStack(spacing: 4) {
                 Button { model.shiftDay(-1) } label: { Image(systemName: "chevron.left") }.help("Jour précédent")
@@ -119,10 +127,6 @@ struct TopBar: View {
 
             TrainFilterField()
 
-            Button(model.onlyRoute ? "Mon trajet" : "Tous les trains") { model.onlyRoute.toggle() }
-                .buttonStyle(BoardButtonStyle(active: !model.onlyRoute))
-                .help("Mon trajet : seulement les trains qui desservent aussi l'autre gare du panneau")
-                .fixedSize()
 
             Button { Task { await model.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(BoardButtonStyle())
@@ -132,6 +136,35 @@ struct TopBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(Theme.topBar)
+    }
+}
+
+/// Onglets « Mon trajet », « Tous les trains », « Gare », sous le bandeau.
+struct TabStrip: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Tab.allCases) { t in
+                let on = model.tab == t
+                Button { model.tab = t } label: {
+                    Label(t.label, systemImage: t.symbol)
+                        .font(.system(size: 13, weight: on ? .bold : .semibold))
+                        .foregroundStyle(on ? Color.black : .white.opacity(0.75))
+                        .padding(.horizontal, 16)
+                        .frame(height: 30)
+                        .background(on ? Theme.yellow : Color.white.opacity(0.08),
+                                    in: UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(t.help)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.yellow).frame(height: 2) }
         .background(Theme.topBar)
     }
 }
@@ -162,7 +195,7 @@ struct TrainFilterField: View {
         .padding(.vertical, 6)
         .background(active ? Theme.yellow : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
         .fixedSize()
-        .help("Numéros de train séparés par des virgules : en mode « Mon trajet », seuls ces trains apparaissent. En mode « Tous les trains », un clic droit sur un train l'ajoute ou le retire.")
+        .help("Numéros de train séparés par des virgules : dans l'onglet « Mon trajet », seuls ces trains apparaissent. Dans « Tous les trains » et « Gare », un clic droit sur un train l'ajoute ou le retire.")
     }
 }
 

@@ -7,8 +7,15 @@ final class AppModel: ObservableObject {
     @Published var direction: Direction {
         didSet { UserDefaults.standard.set(direction.rawValue, forKey: "direction"); recompute() }
     }
+    /// Onglet affiché : « Mon trajet », « Tous les trains » (quatre panneaux du trajet) ou « Gare »
+    /// (départs et arrivées d'une gare choisie). Mémorisé.
+    @Published var tab: Tab {
+        didSet { UserDefaults.standard.set(tab.rawValue, forKey: "tab"); recompute() }
+    }
+    /// Gare de l'onglet Gare (code UIC) et son nom. Mémorisés.
+    @Published private(set) var stationUIC: Int32
+    @Published private(set) var stationName: String
     @Published var day: Date = Paris.calendar.startOfDay(for: .now) { didSet { recompute() } }
-    @Published var onlyRoute = true { didSet { recompute() } }
     /// Numéros de train séparés par des virgules ; vide : tous les trains. Mémorisé.
     @Published var trainFilter: String {
         didSet {
@@ -50,13 +57,36 @@ final class AppModel: ObservableObject {
         trainFilter = f
         filterNumbers = Self.parseNumbers(f)
         soundAlerts = UserDefaults.standard.object(forKey: "soundAlerts") as? Bool ?? true
+        tab = UserDefaults.standard.string(forKey: "tab").flatMap(Tab.init(rawValue:)) ?? .route
+        let uic = Int32(UserDefaults.standard.integer(forKey: "stationUIC"))
+        stationUIC = uic != 0 ? uic : Station.rennes.uic
+        stationName = UserDefaults.standard.string(forKey: "stationName") ?? Station.rennes.name
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.visibilityChanged() }
         }
     }
 
-    var panels: [Panel] { Panel.panels(direction) }
+    var panels: [Panel] { stationTab ? Panel.station(uic: stationUIC, name: stationName) : Panel.panels(direction) }
+
+    /// Gares en gras dans la fiche d'un train : celles du trajet, ou la gare de l'onglet Gare.
+    var routeUICs: Set<Int32> { stationTab ? [stationUIC] : Set(direction.stations.map(\.uic)) }
+
+    var stationTab: Bool { tab == .station }
+
+    /// Onglet « Mon trajet » : seuls les trains du trajet, et ceux du filtre s'il y en a un.
+    var routeMode: Bool { tab == .route }
+
+    /// Gares desservies, pour le choix de la gare de l'onglet Gare.
+    var stations: [(uic: Int32, name: String)] { table?.stations ?? [] }
+
+    func selectStation(uic: Int32, name: String) {
+        UserDefaults.standard.set(Int(uic), forKey: "stationUIC")
+        UserDefaults.standard.set(name, forKey: "stationName")
+        stationUIC = uic
+        stationName = name
+        if stationTab { recompute() } else { tab = .station }
+    }
 
     var isToday: Bool { Paris.calendar.isDateInToday(day) }
 
@@ -152,11 +182,11 @@ final class AppModel: ObservableObject {
         lastComputeMinute = Int(Date().timeIntervalSince1970 / 60)
         let from: Date? = isToday ? Date().addingTimeInterval(-5 * 60) : nil
         var r: [String: [BoardRow]] = [:]
-        Perf.measure("4 panneaux") {
+        Perf.measure("panneaux") {
             for p in panels {
-                var list = Board.rows(p, day: day, from: from, onlyRoute: onlyRoute, table: table, rt: realtime)
-                // Le filtre s'applique à « Mon trajet » ; « Tous les trains » sert à choisir les trains à filtrer.
-                if onlyRoute && !filterNumbers.isEmpty { list.removeAll { !filterNumbers.contains($0.number) } }
+                var list = Board.rows(p, day: day, from: from, onlyRoute: routeMode, table: table, rt: realtime)
+                // Le filtre s'applique à « Mon trajet » ; « Tous les trains » et l'onglet Gare servent à choisir les trains à filtrer.
+                if routeMode && !filterNumbers.isEmpty { list.removeAll { !filterNumbers.contains($0.number) } }
                 r[p.id] = list
             }
         }

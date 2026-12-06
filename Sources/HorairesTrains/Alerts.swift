@@ -18,7 +18,7 @@ struct AlertWatcher {
 
     /// Gares de descente et gare précédente du trajet, dans les deux sens.
     static let alighting: [(station: Int32, from: Int32)] = Direction.allCases.flatMap { d in
-        Panel.panels(d).filter { $0.kind == .arrivals }.map { ($0.station.uic, $0.other.uic) }
+        Panel.panels(d).compactMap { p in p.kind == .arrivals ? p.other.map { (p.uic, $0) } : nil }
     }
 
     /// Arrivée annoncée si son heure (temps réel si connu) est passée depuis moins de 5 minutes.
@@ -34,7 +34,7 @@ struct AlertWatcher {
         for number in filter.sorted() {
             for t in table.byNumber[number] ?? [] where table.tt.runs(Int(t), day: today) {
                 guard let d = Board.detail(.scheduled(trip: t, day: today), table: table, rt: rt) else { continue }
-                let key = "\(table.tt.tripIDs[Int(t)])|\(today)"
+                let key = "\(table.tt.tripHashes[Int(t)])|\(today)"
 
                 // Arrivées aux gares de descente.
                 for (station, from) in Self.alighting {

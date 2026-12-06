@@ -8,10 +8,10 @@ struct PanelView: View {
     @EnvironmentObject var model: AppModel
 
     private var kind: BoardKind { panel.kind }
-    /// Le filtre ne change la liste qu'en « Mon trajet » : en « Tous les trains », un clic droit ne fait pas remonter la liste.
+    /// Le filtre ne change la liste qu'en « Mon trajet » : ailleurs, un clic droit ne fait pas remonter la liste.
     private var listKey: String {
-        let filter = model.onlyRoute ? model.filterNumbers.sorted().joined(separator: ",") : ""
-        return "\(model.onlyRoute)|\(filter)|\(model.direction.rawValue)|\(model.day.timeIntervalSince1970)"
+        let filter = model.routeMode ? model.filterNumbers.sorted().joined(separator: ",") : ""
+        return "\(model.routeMode)|\(filter)|\(panel.id)|\(model.day.timeIntervalSince1970)"
     }
 
     var body: some View {
@@ -21,7 +21,7 @@ struct PanelView: View {
             if rows.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "moon.zzz").font(.system(size: 26))
-                    Text(model.onlyRoute && !model.filterNumbers.isEmpty ? "Aucun des trains filtrés"
+                    Text(model.routeMode && !model.filterNumbers.isEmpty ? "Aucun des trains filtrés"
                          : model.isToday ? "Plus de train aujourd'hui" : "Aucun train ce jour-là")
                         .font(.system(size: 14, weight: .medium))
                 }
@@ -31,7 +31,7 @@ struct PanelView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                            PanelRow(row: row, kind: kind, highlight: !model.onlyRoute && row.onRoute, here: panel.station.uic)
+                            PanelRow(row: row, kind: kind, highlight: !model.routeMode && row.onRoute, here: panel.uic)
                                 .background(i.isMultiple(of: 2) ? Theme.background(kind) : Theme.backgroundAlt(kind))
                         }
                     }
@@ -57,7 +57,7 @@ struct PanelView: View {
                     .font(.system(size: 19, weight: .heavy))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(model.onlyRoute ? panel.subtitle : "tous les trains · \(panel.subtitle) en surbrillance")
+                Text(model.routeMode || panel.other == nil ? panel.subtitle : "tous les trains · \(panel.subtitle) en surbrillance")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
@@ -104,8 +104,8 @@ struct PanelRow: View {
     @State private var hover = false
 
     private var past: Bool { row.time.shown < Date() }
-    /// Mode « Tous les trains » : le clic droit ajoute ou retire le train du filtre.
-    private var selecting: Bool { !model.onlyRoute }
+    /// Onglets « Tous les trains » et « Gare » : le clic droit ajoute ou retire le train du filtre.
+    private var selecting: Bool { !model.routeMode }
     private var inFilter: Bool { model.filterNumbers.contains(row.number) }
 
     var body: some View {
@@ -166,7 +166,7 @@ struct PanelRow: View {
         .popover(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } }),
                  arrowEdge: .trailing) {
             if let detail {
-                TrainDetailView(detail: detail, here: here, route: Set(model.direction.stations.map(\.uic)))
+                TrainDetailView(detail: detail, here: here, route: model.routeUICs)
             }
         }
     }

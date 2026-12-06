@@ -66,10 +66,10 @@ enum RealtimeLoader {
         return out
     }
 
-    // MARK: - FeedMessage → TripUpdate (seuls les trains qui desservent nos gares sont gardés)
+    // MARK: - FeedMessage → TripUpdate (tous les trains : l'onglet Gare peut afficher n'importe quelle gare)
 
-    static func parseTripUpdates(_ p: UnsafeBufferPointer<UInt8>) -> ([String: RTTrip], [RTTrip]) {
-        var trips: [String: RTTrip] = [:], added: [RTTrip] = []
+    static func parseTripUpdates(_ p: UnsafeBufferPointer<UInt8>) -> ([UInt64: RTTrip], [RTTrip]) {
+        var trips: [UInt64: RTTrip] = [:], added: [RTTrip] = []
         var stops: [RTStop] = []
         stops.reserveCapacity(64)
         var feed = PB.Iterator(p, 0..<p.count)
@@ -79,7 +79,6 @@ enum RealtimeLoader {
             while let (g, w) = ent.next() {
                 guard g == 3, case .bytes(let tu) = w else { continue }
                 var idRange = 0..<0, startDate = 0, rel = 0
-                var relevant = false
                 stops.removeAll(keepingCapacity: true)
                 var it = PB.Iterator(p, tu)
                 while let (h, x) = it.next() {
@@ -106,15 +105,14 @@ enum RealtimeLoader {
                             default: break
                             }
                         }
-                        if Station.uics.contains(uic) { relevant = true }
                         stops.append(RTStop(uic: uic, arr: arr, dep: dep, skipped: skipped))
                     default: break
                     }
                 }
-                guard relevant, !idRange.isEmpty else { continue }
+                guard !idRange.isEmpty, !stops.isEmpty || rel == 3 else { continue }
                 let trip = RTTrip(tripID: PB.string(p, idRange), day: Paris.dayNumber(startDate),
                                   relationship: rel, stops: stops)
-                if rel == 1 { added.append(trip) } else { trips[trip.tripID] = trip }
+                if rel == 1 { added.append(trip) } else { trips[CSV.fnv(p, idRange.lowerBound, idRange.upperBound)] = trip }
             }
         }
         return (trips, added)

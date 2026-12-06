@@ -34,6 +34,33 @@ enum BoardKind: String, Hashable {
     var label: String { self == .departures ? "Départs" : "Arrivées" }
 }
 
+/// Les trois onglets de la fenêtre.
+enum Tab: String, CaseIterable, Identifiable {
+    case route, all, station
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .route: return "Mon trajet"
+        case .all: return "Tous les trains"
+        case .station: return "Gare"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .route: return "point.topleft.down.to.point.bottomright.curvepath"
+        case .all: return "list.bullet"
+        case .station: return "building.columns"
+        }
+    }
+    var help: String {
+        switch self {
+        case .route: return "Seulement les trains qui desservent aussi l'autre gare du panneau (et ceux du filtre, s'il y en a un)"
+        case .all: return "Tous les trains des gares du trajet, ceux du trajet en surbrillance ; clic droit : ajouter au filtre"
+        case .station: return "Départs et arrivées d'une gare au choix ; clic droit : ajouter au filtre"
+        }
+    }
+}
+
 enum Direction: String, CaseIterable, Identifiable {
     case aller, retour
     var id: String { rawValue }
@@ -41,17 +68,38 @@ enum Direction: String, CaseIterable, Identifiable {
     var label: String { self == .aller ? "Laval → Plouaret" : "Plouaret → Laval" }
 }
 
-/// Un des quatre panneaux : départs d'une gare vers la suivante, ou arrivées depuis la précédente.
+/// Un panneau : départs d'une gare vers la suivante, ou arrivées depuis la précédente (onglets Aller et Retour) ;
+/// ou tous les départs, ou toutes les arrivées, d'une gare quelconque (onglet Gare, sans autre gare).
 struct Panel: Identifiable, Hashable {
-    let station: Station
+    let uic: Int32
+    let name: String
     let kind: BoardKind
     /// Gare que le train doit desservir après (départs) ou avant (arrivées) pour être « sur le trajet ».
-    let other: Station
+    let other: Int32?
+    let otherName: String
 
-    var id: String { "\(station.rawValue)-\(kind.rawValue)" }
+    init(station: Station, kind: BoardKind, other: Station) {
+        uic = station.uic; name = station.name; self.kind = kind
+        self.other = other.uic; otherName = other.name
+    }
 
-    var title: String { "\(kind.label) · \(station.name)" }
-    var subtitle: String { kind == .departures ? "vers \(other.name)" : "en provenance de \(other.name)" }
+    init(uic: Int32, name: String, kind: BoardKind) {
+        self.uic = uic; self.name = name; self.kind = kind
+        other = nil; otherName = ""
+    }
+
+    var id: String { "\(uic)-\(kind.rawValue)" }
+
+    var title: String { "\(kind.label) · \(name)" }
+    var subtitle: String {
+        other == nil ? "tous les trains"
+            : kind == .departures ? "vers \(otherName)" : "en provenance de \(otherName)"
+    }
+
+    /// Les deux panneaux de l'onglet Gare.
+    static func station(uic: Int32, name: String) -> [Panel] {
+        [Panel(uic: uic, name: name, kind: .departures), Panel(uic: uic, name: name, kind: .arrivals)]
+    }
 
     /// Les quatre panneaux d'un trajet A → B → C : départ A, arrivée B, départ B, arrivée C.
     static func panels(_ d: Direction) -> [Panel] {
@@ -129,7 +177,7 @@ struct TrainDetail {
 
 // MARK: - Horaire théorique (extrait compact du GTFS SNCF)
 
-/// Trains qui desservent nos gares, en tableaux plats :
+/// Tous les trains de l'horaire SNCF, en tableaux plats :
 /// les arrêts du train t sont aux indices stopStart[t] ..< stopStart[t + 1].
 struct StaticTimetable {
     var downloaded: Date
@@ -138,9 +186,12 @@ struct StaticTimetable {
     var firstDay: Int32
     /// Nombre de mots de 64 bits par train dans dayBits.
     var words: Int32
-    var names: [Int32: String]       // UIC → nom de gare
+    var names: [Int32: String]       // UIC → nom de gare (toutes les gares de l'horaire)
     var modes: [String]
-    var tripIDs: [String]
+    /// Empreinte FNV-1a 64 bits de l'identifiant GTFS du train (≈ 120 caractères : trop long à garder pour 60 000 trains).
+    var tripHashes: [UInt64]
+    /// Préfixe d'alerte de chaque train (« OCESN8631F »), qui sert aussi aux trains ajoutés du temps réel.
+    var alertKeys: [String]
     var numbers: [String]
     var tripMode: [UInt8]
     var stopStart: [Int32]           // trains + 1 entrées
@@ -149,7 +200,7 @@ struct StaticTimetable {
     var stopDep: [Int32]
     var dayBits: [UInt64]            // trains × words
 
-    var tripCount: Int { tripIDs.count }
+    var tripCount: Int { tripHashes.count }
 
     func runs(_ trip: Int, day: Int32) -> Bool {
         let off = Int(day - firstDay)
@@ -157,11 +208,11 @@ struct StaticTimetable {
         return dayBits[trip * Int(words) + (off >> 6)] & (1 << UInt64(off & 63)) != 0
     }
 
-    /// Pour chaque gare suivie : (train, indice absolu de l'arrêt) des trains qui la desservent.
-    func stationIndex() -> [Int32: [(trip: Int32, stop: Int32)]] {
+    /// (train, indice absolu de l'arrêt) des trains qui desservent les gares demandées.
+    func stationIndex(_ uics: Set<Int32>) -> [Int32: [(trip: Int32, stop: Int32)]] {
         var idx: [Int32: [(trip: Int32, stop: Int32)]] = [:]
         for t in 0..<tripCount {
-            for s in Int(stopStart[t])..<Int(stopStart[t + 1]) where Station.uics.contains(stopUIC[s]) {
+            for s in Int(stopStart[t])..<Int(stopStart[t + 1]) where uics.contains(stopUIC[s]) {
                 idx[stopUIC[s], default: []].append((Int32(t), Int32(s)))
             }
         }
@@ -169,7 +220,7 @@ struct StaticTimetable {
     }
 }
 
-// MARK: - Temps réel (GTFS-RT), réduit aux trains qui desservent nos gares
+// MARK: - Temps réel (GTFS-RT)
 
 struct RTStop {
     let uic: Int32
@@ -195,7 +246,7 @@ struct RTAlert {
 }
 
 struct Realtime {
-    var trips: [String: RTTrip] = [:]     // trains prévus, par identifiant
+    var trips: [UInt64: RTTrip] = [:]     // trains prévus, par empreinte de l'identifiant (voir StaticTimetable.tripHashes)
     var added: [RTTrip] = []
     var tripsTimestamp: UInt64 = 0
     var alerts: [String: [RTAlert]] = [:] // clé : préfixe « OCESN1234F »

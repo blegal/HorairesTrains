@@ -1,7 +1,7 @@
 import Foundation
 
 /// Horaires théoriques SNCF (TGV, Intercités, TER) en GTFS, publiés chaque jour en open data, sans clé.
-/// Seuls les trains qui desservent nos gares sont gardés, dans un cache binaire compact.
+/// Tous les trains sont gardés (onglet Gare : n'importe quelle gare), dans un cache binaire compact.
 enum GTFSLoader {
     static let url = URL(string: "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip")!
 
@@ -15,7 +15,7 @@ enum GTFSLoader {
     private static var cacheURL: URL { cacheDir.appendingPathComponent("horaires.bin") }
 
     static func cached() -> StaticTimetable? {
-        guard let data = try? Data(contentsOf: cacheURL) else { return nil }
+        guard let data = try? Data(contentsOf: cacheURL, options: .alwaysMapped) else { return nil }
         return Perf.measure("lecture du cache binaire") { TimetableCodec.decode(data) }
     }
 
@@ -77,8 +77,8 @@ enum GTFSLoader {
     // MARK: - Analyse (octet par octet, fichiers projetés en mémoire)
 
     static func parse(_ dir: URL, etag: String) throws -> StaticTimetable {
-        // 1. stop_times.txt (≈ 90 Mo, trains contigus) : trains qui passent par l'une de nos gares.
-        var tripIDs: [String] = []
+        // 1. stop_times.txt (≈ 90 Mo, trains contigus) : tous les trains.
+        var tripHashes: [UInt64] = [], alertKeys: [String] = []
         var tripHash: [UInt64: Int] = [:]
         var tripMode: [UInt8] = []
         var modes: [String] = []
@@ -88,22 +88,21 @@ enum GTFSLoader {
         try CSV.scan(dir.appendingPathComponent("stop_times.txt"),
                      ["trip_id", "arrival_time", "departure_time", "stop_id"]) { rows in
             // `rows` reçoit tous les arrêts d'un train à la fois (grâce à la contiguïté).
-            var ours = -1
-            for (k, r) in rows.enumerated() where Station.uics.contains(r.uic) { ours = k; break }
-            guard ours >= 0 else { return }
-            let mode = rows.modeName(ours)
+            guard !rows.rows.isEmpty else { return }
+            let mode = rows.modeName(0)
             var mi = modes.firstIndex(of: mode)
             if mi == nil { modes.append(mode); mi = modes.count - 1 }
-            tripHash[rows.tripHash] = tripIDs.count
-            tripIDs.append(rows.tripID)
+            tripHash[rows.tripHash] = tripHashes.count
+            tripHashes.append(rows.tripHash)
+            alertKeys.append(RealtimeLoader.alertKey(rows.tripID))
             tripMode.append(UInt8(mi!))
             for r in rows { stopUIC.append(r.uic); stopArr.append(r.arr); stopDep.append(r.dep) }
             stopStart.append(Int32(stopUIC.count))
         }
 
         // 2. trips.txt : numéro du train et calendrier (identifiants comparés par empreinte, sans chaîne).
-        var numbers = [String](repeating: "", count: tripIDs.count)
-        var tripService = [UInt64](repeating: 0, count: tripIDs.count)
+        var numbers = [String](repeating: "", count: tripHashes.count)
+        var tripService = [UInt64](repeating: 0, count: tripHashes.count)
         try CSV.lines(dir.appendingPathComponent("trips.txt"), ["trip_id", "service_id", "trip_headsign"]) { f in
             guard let t = tripHash[f.hash(0)] else { return }
             tripService[t] = f.hash(1)
@@ -123,15 +122,15 @@ enum GTFSLoader {
         }
         if minDay > maxDay { minDay = Paris.dayNumber(Date()); maxDay = minDay }
         let words = Int32((Int(maxDay - minDay) + 64) / 64)
-        var dayBits = [UInt64](repeating: 0, count: tripIDs.count * Int(words))
-        for t in 0..<tripIDs.count {
+        var dayBits = [UInt64](repeating: 0, count: tripHashes.count * Int(words))
+        for t in 0..<tripHashes.count {
             for d in serviceDays[tripService[t]] ?? [] {
                 let off = Int(d - minDay)
                 dayBits[t * Int(words) + (off >> 6)] |= 1 << UInt64(off & 63)
             }
         }
 
-        // 4. stops.txt : noms des gares utiles (« StopArea:OCE87471003 »).
+        // 4. stops.txt : noms des gares desservies (« StopArea:OCE87471003 »).
         let used = Set(stopUIC)
         var names: [Int32: String] = [:]
         try CSV.lines(dir.appendingPathComponent("stops.txt"), ["stop_id", "stop_name"]) { f in
@@ -142,7 +141,7 @@ enum GTFSLoader {
         for s in Station.allCases { names[s.uic] = s.name }
 
         return StaticTimetable(downloaded: Date(), etag: etag, firstDay: minDay, words: words, names: names,
-                               modes: modes, tripIDs: tripIDs, numbers: numbers, tripMode: tripMode,
+                               modes: modes, tripHashes: tripHashes, alertKeys: alertKeys, numbers: numbers, tripMode: tripMode,
                                stopStart: stopStart, stopUIC: stopUIC, stopArr: stopArr, stopDep: stopDep,
                                dayBits: dayBits)
     }
@@ -309,7 +308,7 @@ enum CSV {
 // MARK: - Cache binaire
 
 enum TimetableCodec {
-    private static let magic: UInt32 = 0x48545433   // « HTT3 » : Guingamp ajoutée, l'ancien cache est ignoré et l'horaire retéléchargé
+    private static let magic: UInt32 = 0x48545434   // « HTT4 » : tous les trains (onglet Gare), identifiants remplacés par leur empreinte ; l'ancien cache est ignoré
 
     static func encode(_ t: StaticTimetable) -> Data {
         var w = BinWriter()
@@ -319,7 +318,7 @@ enum TimetableCodec {
         w.put(t.firstDay); w.put(t.words)
         w.put(UInt32(t.names.count))
         for (k, v) in t.names { w.put(k); w.put(v) }
-        w.put(t.modes); w.put(t.tripIDs); w.put(t.numbers)
+        w.put(t.modes); w.putArray(t.tripHashes); w.put(t.alertKeys); w.put(t.numbers)
         w.putArray(t.tripMode); w.putArray(t.stopStart)
         w.putArray(t.stopUIC); w.putArray(t.stopArr); w.putArray(t.stopDep)
         w.putArray(t.dayBits)
@@ -338,15 +337,15 @@ enum TimetableCodec {
             guard let k = r.get(Int32.self), let v = r.getString() else { return nil }
             names[k] = v
         }
-        guard let modes = r.getStrings(), let ids = r.getStrings(), let numbers = r.getStrings(),
+        guard let modes = r.getStrings(), let ids = r.getArray(UInt64.self), let keys = r.getStrings(), let numbers = r.getStrings(),
               let tripMode = r.getArray(UInt8.self), let stopStart = r.getArray(Int32.self),
               let stopUIC = r.getArray(Int32.self), let stopArr = r.getArray(Int32.self),
               let stopDep = r.getArray(Int32.self), let dayBits = r.getArray(UInt64.self),
-              stopStart.count == ids.count + 1, numbers.count == ids.count, tripMode.count == ids.count,
+              stopStart.count == ids.count + 1, numbers.count == ids.count, keys.count == ids.count, tripMode.count == ids.count,
               dayBits.count == ids.count * Int(words), stopArr.count == stopUIC.count, stopDep.count == stopUIC.count
         else { return nil }
         return StaticTimetable(downloaded: Date(timeIntervalSince1970: ts), etag: etag, firstDay: firstDay, words: words,
-                               names: names, modes: modes, tripIDs: ids, numbers: numbers, tripMode: tripMode,
+                               names: names, modes: modes, tripHashes: ids, alertKeys: keys, numbers: numbers, tripMode: tripMode,
                                stopStart: stopStart, stopUIC: stopUIC, stopArr: stopArr, stopDep: stopDep, dayBits: dayBits)
     }
 }
