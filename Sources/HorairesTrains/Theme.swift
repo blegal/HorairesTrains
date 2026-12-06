@@ -99,20 +99,20 @@ struct BoardButtonStyle: ButtonStyle {
     }
 }
 
-/// Horloge à la seconde, arrêtée quand la fenêtre n'est pas visible.
+/// Horloge heures-minutes, mise à jour au début de chaque minute, arrêtée quand la fenêtre n'est pas visible.
 struct Clock: View {
     var running = true
 
     var body: some View {
         if running {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in face(ctx.date) }
+            TimelineView(.everyMinute) { ctx in face(ctx.date) }
         } else {
             face(Date())
         }
     }
 
     private func face(_ d: Date) -> some View {
-        Text(Fmt.hourSec.string(from: d))
+        Text(Fmt.hour.string(from: d))
             .font(.system(size: 24, weight: .bold).monospacedDigit())
             .foregroundStyle(Theme.yellow)
             .padding(.horizontal, 10)
