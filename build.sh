@@ -22,6 +22,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$PRODUCT"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
 if [[ -z "${SIGN_IDENTITY:-}" ]] && security find-certificate -c "Local Code Signing" >/dev/null 2>&1; then
     SIGN_IDENTITY="Local Code Signing"
 fi

@@ -27,12 +27,12 @@ Retour (Plouaret-Trégor → Guingamp → Laval) :
 - **Choisir les trains à la souris** : en mode « Tous les trains », tous les trains restent affichés et ceux du filtre
   portent une icône jaune ; un clic droit sur un train l'ajoute au filtre, un second l'en retire.
 - **Sons pour les trains du filtre** (menu Présentation, activés par défaut) :
-  - *retard* (alerte : trois paires de bips aigu-grave) : un train du filtre prend du retard, son retard augmente, ou il est supprimé.
+  - *retard* (son d'alerte) : un train du filtre prend du retard, son retard augmente, ou il est supprimé.
     Le premier relevé sert de référence : pas de son au lancement pour un retard déjà connu ;
-  - *arrivée* (deux notes descendantes) : un train du filtre arrive à une gare de descente (gare d'un panneau
+  - *arrivée* (petit jingle) : un train du filtre arrive à une gare de descente (gare d'un panneau
     « Arrivées » : Rennes et Plouaret-Trégor à l'aller, Guingamp et Laval au retour), à l'heure temps réel estimée.
 
-  L'alerte s'affiche aussi dans la barre d'état. Les sons intégrés sont synthétisés ; chacun peut être remplacé
+  L'alerte s'affiche aussi dans la barre d'état. Les sons livrés avec l'app sont dans `Resources/Sounds/` ; chacun peut être remplacé
   par un fichier de votre choix dans les Réglages (voir plus bas). Tant qu'un train du filtre a encore un arrêt à venir dans la
   journée, le temps réel reste relu chaque minute, même fenêtre cachée.
 - Retards en orange avec l'heure réelle, trains supprimés barrés en rouge, messages de perturbation sous la destination.
@@ -82,3 +82,7 @@ Chronométrage : `open --env HORAIRES_PROFILE=1 --stderr /tmp/perf.txt build/Hor
 ## Crédits
 
 Application écrite par Bertrand Le Gal avec l'aide de Claude (Anthropic), via Claude Code.
+
+Sons (Pixabay, licence de contenu Pixabay, libres de droits) :
+- `Resources/Sounds/retard.mp3` : « warning », par tithuh ;
+- `Resources/Sounds/arrivee.mp3` : « good result », par freesound_community.

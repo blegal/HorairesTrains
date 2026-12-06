@@ -80,8 +80,9 @@ struct AlertWatcher {
     }
 }
 
-/// Sons d'alerte, synthétisés (aucun fichier dans l'app). Un fichier déposé par l'utilisateur dans
-/// ~/Library/Application Support/HorairesTrains/ les remplace : retard.(aiff|wav|mp3|m4a|caf), arrivee.(…).
+/// Sons d'alerte. Par ordre de priorité : le fichier choisi par l'utilisateur, copié dans
+/// ~/Library/Application Support/HorairesTrains/ (retard.(aiff|wav|mp3|m4a|caf), arrivee.(…)) ;
+/// le son livré dans l'app (Resources/Sounds/retard.mp3, arrivee.mp3) ; à défaut (swift run), un son synthétisé.
 enum Chime {
     enum Kind: String {
         case delay = "retard"
@@ -134,8 +135,13 @@ enum Chime {
         UserDefaults.standard.removeObject(forKey: "soundName.\(kind.rawValue)")
     }
 
+    /// Son livré dans l'app, absent quand elle tourne hors de son paquet (swift run).
+    static func bundledFile(_ kind: Kind) -> URL? {
+        Bundle.main.url(forResource: kind.rawValue, withExtension: "mp3", subdirectory: "Sounds")
+    }
+
     static func play(_ kind: Kind) {
-        let sound = customFile(kind).flatMap { NSSound(contentsOf: $0, byReference: true) }
+        let sound = (customFile(kind) ?? bundledFile(kind)).flatMap { NSSound(contentsOf: $0, byReference: true) }
             ?? NSSound(data: wav(kind))
         guard let sound else { return }
         playing.removeAll { !$0.isPlaying }
@@ -143,7 +149,7 @@ enum Chime {
         sound.play()
     }
 
-    /// Retard : alerte, trois paires de bips aigu-grave. Arrivée : deux notes de cloche descendantes, douces (sol, do).
+    /// Sons de secours, synthétisés. Retard : alerte, trois paires de bips aigu-grave. Arrivée : deux notes de cloche descendantes, douces (sol, do).
     static func wav(_ kind: Kind) -> Data {
         switch kind {
         case .delay:
