@@ -45,16 +45,17 @@ enum SNCFAPI {
     static let signupURL = URL(string: "https://numerique.sncf.com/startup/api/token-developpeur/")!
 
     static func request(_ path: String, key: String) -> URLRequest {
-        var r = URLRequest(url: base.appendingPathComponent(path))
+        var r = URLRequest(url: path.isEmpty ? URL(string: "https://api.sncf.com/v1/coverage/sncf")! : base.appendingPathComponent(path))
         r.timeoutInterval = 20
         r.setValue("Basic " + Data("\(key):".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
         return r
     }
 
-    /// Vérifie la clé sur une requête légère (la gare de Laval).
+    /// Vérifie la clé sur la description de la couverture SNCF : aucune dépendance aux identifiants de gare,
+    /// qui ont changé lors du passage de l'API aux données NeTEx/SIRI (24 novembre 2026).
     static func test(_ key: String) async -> (ok: Bool, message: String) {
         do {
-            let (_, resp) = try await URLSession.shared.data(for: request("stop_areas/stop_area:SNCF:87478404", key: key))
+            let (_, resp) = try await URLSession.shared.data(for: request("", key: key))
             switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
             case 200: return (true, "Clé valide")
             case 401, 403: return (false, "Clé refusée par l'API SNCF")

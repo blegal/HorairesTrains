@@ -53,15 +53,15 @@ Quand la fenêtre n'est pas visible (masquée, réduite, autre bureau), l'applic
 ni calcul, ni horloge, sauf si les sons sont activés et qu'un train du filtre circule encore dans la journée : le
 temps réel est alors relu chaque minute pour les alertes. Elle se remet à jour dès qu'elle réapparaît.
 
-Les numéros de voie ne sont pas publiés dans ces données ouvertes (ni dans le GTFS, ni dans le GTFS-RT).
+Les numéros de voie ne sont publiés ni dans ces données ouvertes (GTFS, GTFS-RT) ni par l'API SNCF à clé.
 
 ## Réglages (⌘,)
 
 - **Clé de l'API SNCF** (facultative, gratuite : https://numerique.sncf.com/startup/api/token-developpeur/).
   Saisie dans un champ masqué, rangée dans le trousseau macOS (service `local.HorairesTrains`), jamais dans les
   préférences ni dans le dépôt. « Enregistrer et tester » la vérifie sur une requête légère à api.sncf.com.
-  Elle n'est pas encore utilisée pour l'affichage : elle servira aux informations absentes des données ouvertes
-  (voies), si l'API les fournit.
+  Elle n'est pas encore utilisée pour l'affichage. L'API à clé ne fournit pas non plus les voies.
+  Fin 2026, la page de demande de clé (numerique.sncf.com) ne répond plus ; l'API elle-même reste en service.
 - **Sons** : activation des alertes et, pour chacun des deux sons (retard, arrivée), « Écouter », « Changer… »
   (choix d'un fichier mp3, m4a, wav, aiff ou caf, copié dans `~/Library/Application Support/HorairesTrains/`
   sous le nom `retard.*` ou `arrivee.*`) et « Son d'origine ».
