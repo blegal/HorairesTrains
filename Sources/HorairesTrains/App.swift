@@ -77,7 +77,7 @@ struct TopBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.direction.stations.map(\.name).joined(separator: " → "))
                     .font(.system(size: 22, weight: .heavy))
@@ -88,7 +88,6 @@ struct TopBar: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.75))
             }
-            .layoutPriority(1)
 
             Spacer(minLength: 8)
 
@@ -99,6 +98,7 @@ struct TopBar: View {
                         .help(d.label)
                 }
             }
+            .fixedSize()
 
             HStack(spacing: 4) {
                 Button { model.shiftDay(-1) } label: { Image(systemName: "chevron.left") }.help("Jour précédent")
@@ -107,20 +107,54 @@ struct TopBar: View {
                 Button { model.shiftDay(1) } label: { Image(systemName: "chevron.right") }.help("Jour suivant")
             }
             .buttonStyle(BoardButtonStyle())
+            .fixedSize()
+
+            TrainFilterField()
 
             Button(model.onlyRoute ? "Mon trajet" : "Tous les trains") { model.onlyRoute.toggle() }
                 .buttonStyle(BoardButtonStyle(active: !model.onlyRoute))
                 .help("Mon trajet : seulement les trains qui desservent aussi l'autre gare du panneau")
+                .fixedSize()
 
             Button { Task { await model.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(BoardButtonStyle())
                 .help("Actualiser (⌘R)")
 
-            Clock(running: model.visible)
+            Clock(running: model.visible).fixedSize()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(Theme.topBar)
+    }
+}
+
+/// Case de filtre : seuls les trains dont le numéro est listé (« 8642, 855830 ») restent dans les panneaux.
+struct TrainFilterField: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let active = !model.filterNumbers.isEmpty
+        HStack(spacing: 5) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(active ? Color.black : .white.opacity(0.7))
+            TextField("N° de train", text: $model.trainFilter, prompt: Text("N° de train").foregroundColor(.white.opacity(0.45)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(active ? Color.black : .white)
+                .frame(width: 115)
+            if !model.trainFilter.isEmpty {
+                Button { model.trainFilter = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(active ? Color.black.opacity(0.6) : .white.opacity(0.6))
+                    .help("Effacer le filtre")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(active ? Theme.yellow : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+        .fixedSize()
+        .help("Numéros de train séparés par des virgules : seuls ces trains apparaissent")
     }
 }
 

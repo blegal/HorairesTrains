@@ -9,6 +9,15 @@ final class AppModel: ObservableObject {
     }
     @Published var day: Date = Paris.calendar.startOfDay(for: .now) { didSet { recompute() } }
     @Published var onlyRoute = true { didSet { recompute() } }
+    /// Numéros de train séparés par des virgules ; vide : tous les trains. Mémorisé.
+    @Published var trainFilter: String {
+        didSet {
+            UserDefaults.standard.set(trainFilter, forKey: "trainFilter")
+            let n = Self.parseNumbers(trainFilter)
+            if n != filterNumbers { filterNumbers = n; recompute() }
+        }
+    }
+    private(set) var filterNumbers: Set<String> = []
 
     @Published private(set) var rows: [String: [BoardRow]] = [:]
     @Published private(set) var loadingMessage: String?
@@ -32,6 +41,9 @@ final class AppModel: ObservableObject {
     init() {
         let saved = UserDefaults.standard.string(forKey: "direction").flatMap(Direction.init(rawValue:))
         direction = saved ?? .aller
+        let f = UserDefaults.standard.string(forKey: "trainFilter") ?? ""
+        trainFilter = f
+        filterNumbers = Self.parseNumbers(f)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.visibilityChanged() }
@@ -134,11 +146,24 @@ final class AppModel: ObservableObject {
         var r: [String: [BoardRow]] = [:]
         Perf.measure("4 panneaux") {
             for p in panels {
-                r[p.id] = Board.rows(p, day: day, from: from, onlyRoute: onlyRoute, table: table, rt: realtime)
+                var list = Board.rows(p, day: day, from: from, onlyRoute: onlyRoute, table: table, rt: realtime)
+                if !filterNumbers.isEmpty { list.removeAll { !filterNumbers.contains($0.number) } }
+                r[p.id] = list
             }
         }
         // Ne publier que si le contenu change : SwiftUI ne redessine alors rien.
         if r != rows { rows = r }
+    }
+
+    /// « 8642, 855830 » → {"8642", "855830"} ; virgules, points-virgules et espaces acceptés.
+    static func parseNumbers(_ s: String) -> Set<String> {
+        Set(s.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).map(String.init))
+    }
+
+    /// Fiche d'un train, à jour du dernier temps réel reçu.
+    func detail(_ row: BoardRow) -> TrainDetail? {
+        guard let table else { return nil }
+        return Board.detail(row.ref, table: table, rt: realtime)
     }
 
     // MARK: - Navigation dans les jours

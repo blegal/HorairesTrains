@@ -15,7 +15,8 @@ struct PanelView: View {
             if rows.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "moon.zzz").font(.system(size: 26))
-                    Text(model.isToday ? "Plus de train aujourd'hui" : "Aucun train ce jour-là")
+                    Text(!model.filterNumbers.isEmpty ? "Aucun des trains filtrés"
+                         : model.isToday ? "Plus de train aujourd'hui" : "Aucun train ce jour-là")
                         .font(.system(size: 14, weight: .medium))
                 }
                 .foregroundStyle(.white.opacity(0.7))
@@ -24,7 +25,7 @@ struct PanelView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                            PanelRow(row: row, kind: kind, highlight: !model.onlyRoute && row.onRoute)
+                            PanelRow(row: row, kind: kind, highlight: !model.onlyRoute && row.onRoute, here: panel.station.uic)
                                 .background(i.isMultiple(of: 2) ? Theme.background(kind) : Theme.backgroundAlt(kind))
                         }
                     }
@@ -87,6 +88,11 @@ struct PanelRow: View {
     let row: BoardRow
     let kind: BoardKind
     let highlight: Bool
+    /// Gare du panneau, mise en évidence dans la fiche du train.
+    let here: Int32
+    @EnvironmentObject var model: AppModel
+    @State private var detail: TrainDetail?
+    @State private var hover = false
 
     private var past: Bool { row.time.shown < Date() }
 
@@ -129,5 +135,16 @@ struct PanelRow: View {
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.separator).frame(height: 1) }
         .opacity(past ? 0.5 : 1)
+        .background(hover ? Color.white.opacity(0.08) : .clear)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { detail = model.detail(row) }
+        .help("Cliquer pour voir les arrêts du train")
+        .popover(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } }),
+                 arrowEdge: .trailing) {
+            if let detail {
+                TrainDetailView(detail: detail, here: here, route: Set(model.direction.stations.map(\.uic)))
+            }
+        }
     }
 }

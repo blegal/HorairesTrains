@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Gares et panneaux
 
 enum Station: String, CaseIterable, Identifiable, Hashable {
-    case laval, rennes, plouaret
+    case laval, rennes, guingamp, plouaret
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum Station: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .laval: return 87478404
         case .rennes: return 87471003
+        case .guingamp: return 87473207
         case .plouaret: return 87473181
         }
     }
@@ -20,6 +21,7 @@ enum Station: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .laval: return "Laval"
         case .rennes: return "Rennes"
+        case .guingamp: return "Guingamp"
         case .plouaret: return "Plouaret-Trégor"
         }
     }
@@ -35,7 +37,7 @@ enum BoardKind: String, Hashable {
 enum Direction: String, CaseIterable, Identifiable {
     case aller, retour
     var id: String { rawValue }
-    var stations: [Station] { self == .aller ? [.laval, .rennes, .plouaret] : [.plouaret, .rennes, .laval] }
+    var stations: [Station] { self == .aller ? [.laval, .rennes, .plouaret] : [.plouaret, .guingamp, .laval] }
     var label: String { self == .aller ? "Laval → Plouaret" : "Plouaret → Laval" }
 }
 
@@ -78,8 +80,15 @@ struct TimePoint: Hashable {
     }
 }
 
+/// Train d'une ligne de panneau : un train de l'horaire théorique ou un train ajouté en temps réel.
+enum TrainRef: Hashable {
+    case scheduled(trip: Int32, day: Int32)
+    case added(tripID: String, day: Int32)
+}
+
 struct BoardRow: Identifiable, Hashable {
     let id: String
+    let ref: TrainRef
     let time: TimePoint
     let mode: String
     let number: String
@@ -94,9 +103,33 @@ struct BoardRow: Identifiable, Hashable {
     var train: String { number.isEmpty ? mode : "\(mode) \(number)" }
 }
 
+/// Fiche d'un train : tous ses arrêts, avec le temps réel quand il existe.
+struct TrainDetail {
+    struct Stop: Identifiable {
+        let id: Int
+        let uic: Int32
+        let name: String
+        let arr: TimePoint?
+        let dep: TimePoint?
+        let skipped: Bool
+    }
+
+    let mode: String
+    let number: String
+    let day: Date
+    let stops: [Stop]
+    let cancelled: Bool
+    let added: Bool
+    let info: String?
+
+    var train: String { number.isEmpty ? mode : "\(mode) \(number)" }
+    var origin: String { stops.first?.name ?? "—" }
+    var destination: String { stops.last?.name ?? "—" }
+}
+
 // MARK: - Horaire théorique (extrait compact du GTFS SNCF)
 
-/// Trains qui desservent nos trois gares, en tableaux plats :
+/// Trains qui desservent nos gares, en tableaux plats :
 /// les arrêts du train t sont aux indices stopStart[t] ..< stopStart[t + 1].
 struct StaticTimetable {
     var downloaded: Date

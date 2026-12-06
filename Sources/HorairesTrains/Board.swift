@@ -73,6 +73,7 @@ enum Board {
                 let endUIC = dep ? tt.stopUIC[last] : tt.stopUIC[first]
                 out.append(BoardRow(
                     id: "\(id)|\(dayNum)",
+                    ref: .scheduled(trip: t32, day: dayNum),
                     time: TimePoint(base: base, real: real),
                     mode: tt.modes[Int(tt.tripMode[t])],
                     number: tt.numbers[t],
@@ -99,6 +100,7 @@ enum Board {
             let key = RealtimeLoader.alertKey(trip.tripID)
             out.append(BoardRow(
                 id: "\(trip.tripID)|\(trip.day)",
+                ref: .added(tripID: trip.tripID, day: trip.day),
                 time: TimePoint(base: t, real: t),
                 mode: "Train",
                 number: String(key.filter(\.isNumber)),
@@ -113,5 +115,68 @@ enum Board {
         if let from { out.removeAll { $0.time.shown < from } }
         out.sort { ($0.time.base, $0.train) < ($1.time.base, $1.train) }
         return out
+    }
+
+    /// Fiche complète d'un train, calculée seulement quand on clique dessus.
+    static func detail(_ ref: TrainRef, table: Timetable, rt: Realtime) -> TrainDetail? {
+        let tt = table.tt
+        switch ref {
+        case let .scheduled(t32, dayNum):
+            let t = Int(t32)
+            guard t < tt.tripCount else { return nil }
+            let first = Int(tt.stopStart[t]), last = Int(tt.stopStart[t + 1]) - 1
+            let serviceDay = Date(timeIntervalSince1970: TimeInterval(dayNum) * 86400 + 43200)
+            let origin = Paris.serviceOrigin(serviceDay)
+            let live = rt.trips[tt.tripIDs[t]].flatMap { $0.day == dayNum ? $0 : nil }
+            var stops: [TrainDetail.Stop] = []
+            var lastDelay: TimeInterval = 0
+            var j = 0
+            for idx in first...last {
+                let uic = tt.stopUIC[idx]
+                let baseArr = origin.addingTimeInterval(TimeInterval(tt.stopArr[idx]))
+                let baseDep = origin.addingTimeInterval(TimeInterval(tt.stopDep[idx]))
+                var realArr: Date?, realDep: Date?, skipped = false
+                if let live {
+                    // Arrêts du temps réel dans le même ordre que ceux de l'horaire ; sinon, dernier retard connu.
+                    var m = j
+                    while m < live.stops.count && live.stops[m].uic != uic { m += 1 }
+                    if m < live.stops.count {
+                        j = m + 1
+                        let u = live.stops[m]
+                        skipped = u.skipped
+                        if let a = u.arr { lastDelay = a.timeIntervalSince(baseArr) }
+                        realArr = u.arr ?? baseArr.addingTimeInterval(lastDelay)
+                        if let d = u.dep { lastDelay = d.timeIntervalSince(baseDep) }
+                        realDep = u.dep ?? baseDep.addingTimeInterval(lastDelay)
+                    } else {
+                        realArr = baseArr.addingTimeInterval(lastDelay)
+                        realDep = baseDep.addingTimeInterval(lastDelay)
+                    }
+                }
+                stops.append(TrainDetail.Stop(
+                    id: idx, uic: uic, name: tt.names[uic] ?? "Gare \(uic)",
+                    arr: idx == first ? nil : TimePoint(base: baseArr, real: realArr),
+                    dep: idx == last ? nil : TimePoint(base: baseDep, real: realDep),
+                    skipped: skipped))
+            }
+            return TrainDetail(mode: tt.modes[Int(tt.tripMode[t])], number: tt.numbers[t], day: serviceDay,
+                               stops: stops, cancelled: live?.relationship == 3, added: false,
+                               info: rt.alerts[table.alertKeys[t]]?.first { $0.isActive(at: Date()) }?.text)
+
+        case let .added(tripID, dayNum):
+            guard let trip = rt.added.first(where: { $0.tripID == tripID && $0.day == dayNum }) else { return nil }
+            let n = trip.stops.count
+            let stops = trip.stops.enumerated().map { i, s in
+                TrainDetail.Stop(id: i, uic: s.uic, name: tt.names[s.uic] ?? "Gare \(s.uic)",
+                                 arr: i == 0 ? nil : (s.arr ?? s.dep).map { TimePoint(base: $0, real: $0) },
+                                 dep: i == n - 1 ? nil : (s.dep ?? s.arr).map { TimePoint(base: $0, real: $0) },
+                                 skipped: s.skipped)
+            }
+            let key = RealtimeLoader.alertKey(tripID)
+            return TrainDetail(mode: "Train", number: String(key.filter(\.isNumber)),
+                               day: Date(timeIntervalSince1970: TimeInterval(dayNum) * 86400 + 43200),
+                               stops: stops, cancelled: false, added: true,
+                               info: rt.alerts[key]?.first { $0.isActive(at: Date()) }?.text)
+        }
     }
 }

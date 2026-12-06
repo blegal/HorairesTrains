@@ -1,7 +1,7 @@
 import Foundation
 
 /// Horaires théoriques SNCF (TGV, Intercités, TER) en GTFS, publiés chaque jour en open data, sans clé.
-/// Seuls les trains qui desservent nos trois gares sont gardés, dans un cache binaire compact.
+/// Seuls les trains qui desservent nos gares sont gardés, dans un cache binaire compact.
 enum GTFSLoader {
     static let url = URL(string: "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip")!
 
@@ -309,7 +309,7 @@ enum CSV {
 // MARK: - Cache binaire
 
 enum TimetableCodec {
-    private static let magic: UInt32 = 0x48545432   // « HTT2 »
+    private static let magic: UInt32 = 0x48545433   // « HTT3 » : Guingamp ajoutée, l'ancien cache est ignoré et l'horaire retéléchargé
 
     static func encode(_ t: StaticTimetable) -> Data {
         var w = BinWriter()
